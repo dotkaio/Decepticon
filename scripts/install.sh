@@ -297,20 +297,41 @@ verify_config_manifest() {
         return
     fi
     info "Verifying configuration files against release manifest..."
-    while IFS=' ' read -r expected _ path; do
-        [[ -z "$expected" || -z "$path" ]] && continue
-        # path is whatever the release job recorded (e.g. "docker-compose.yml",
-        # "config/litellm.yaml", ".env.example"). Resolve relative to install_dir.
-        local target="$install_dir/$path"
+    local expected path extra target required verified_paths="|"
+    while IFS=$' \t' read -r expected path extra || [[ -n "$expected$path$extra" ]]; do
+        [[ -z "$expected$path$extra" ]] && continue
+        if [[ ! "$expected" =~ ^[[:xdigit:]]{64}$ || -z "$path" || -n "$extra" ]]; then
+            error "Malformed checksum manifest entry."
+            exit 1
+        fi
+        # sha256sum uses whitespace separators and an optional binary-mode '*'.
+        path="${path#\*}"
+        case "$path" in
+            docker-compose.yml|config/litellm.yaml|.env.example) ;;
+            *)
+                error "Integrity check failed: unexpected path $path."
+                exit 1
+                ;;
+        esac
+        if [[ "$verified_paths" == *"|$path|"* ]]; then
+            error "Integrity check failed: duplicate checksum for $path."
+            exit 1
+        fi
+        target="$install_dir/$path"
         if [[ ! -f "$target" ]]; then
-            # .env.example may be absent if download_files skipped it; for now
-            # we always write it. Surface missing files as a hard error so a
-            # silent skip doesn't mask a download failure.
             error "Manifest lists $path but the file is missing under $install_dir."
             exit 1
         fi
+        expected=$(printf '%s' "$expected" | tr '[:upper:]' '[:lower:]')
         assert_sha256 "$target" "$expected" "$path"
+        verified_paths+="$path|"
     done < "$manifest"
+    for required in docker-compose.yml config/litellm.yaml .env.example; do
+        if [[ "$verified_paths" != *"|$required|"* ]]; then
+            error "Integrity check failed: missing checksum for $required."
+            exit 1
+        fi
+    done
     rm -f "$manifest"
 }
 

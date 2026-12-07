@@ -31,7 +31,9 @@ class InstallerConfigIntegrityTests(unittest.TestCase):
         self.installer = (REPO_ROOT / "scripts/install.sh").read_text().rsplit('\nmain "$@"', 1)[0]
         self.manifest = "".join(f"{digest}  {name}\n" for name, digest in self.checksums.items())
 
-    def _verify(self, manifest: str, *, skip_verify: bool = False) -> subprocess.CompletedProcess[str]:
+    def _verify(
+        self, manifest: str, *, skip_verify: bool = False
+    ) -> subprocess.CompletedProcess[str]:
         self.manifest_path.write_text(manifest)
         environment = os.environ.copy()
         environment.update(
@@ -40,7 +42,9 @@ class InstallerConfigIntegrityTests(unittest.TestCase):
             DECEPTICON_SKIP_VERIFY="1" if skip_verify else "0",
         )
         # Only replace the network transport. Hashing, parsing, and file checks are real.
-        script = self.installer + r"""
+        script = (
+            self.installer
+            + r"""
 DECEPTICON_VERSION=1.2.3
 curl() {
     while [[ "$#" -gt 0 ]]; do
@@ -54,6 +58,7 @@ curl() {
 }
 verify_config_manifest "$INSTALLER_TEST_DIRECTORY"
 """
+        )
         return subprocess.run(
             ["bash"],
             input=script,
@@ -135,7 +140,9 @@ verify_config_manifest "$INSTALLER_TEST_DIRECTORY"
 
     def test_rejects_missing_config_file(self) -> None:
         (self.install_dir / "config/litellm.yaml").unlink()
-        self._assert_rejected(self.manifest, "Manifest lists config/litellm.yaml but the file is missing")
+        self._assert_rejected(
+            self.manifest, "Manifest lists config/litellm.yaml but the file is missing"
+        )
 
     def test_skip_verify_does_not_accept_incomplete_downloaded_manifest(self) -> None:
         self._assert_rejected("", "missing checksum", skip_verify=True)
